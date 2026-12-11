@@ -36,6 +36,12 @@ export interface StoryNavigationClientOptions {
    * on retry, whereas other endpoints are deterministically broken.
    */
   retryServerErrors?: boolean;
+  /**
+   * Reuse one session (and one Cloudflare solve) across all usernames instead of
+   * bootstrapping per user. Defaults to `true`; set `false` for the legacy
+   * per-user bootstrap.
+   */
+  reuseSession?: boolean;
   /** Injectable fetch, mainly for testing. Defaults to the global `fetch`. */
   fetch?: typeof fetch;
   /**
@@ -91,6 +97,7 @@ export class StoryNavigationClient {
       timeoutMs: options.timeoutMs,
       timeoutGrowth: options.timeoutGrowth,
       retryServerErrors: options.retryServerErrors,
+      reuseSession: options.reuseSession,
       fetch: options.fetch,
       solver,
     });

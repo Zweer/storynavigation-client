@@ -36,6 +36,14 @@ export interface HttpClientOptions {
    * precedence and overwrites this after a successful solve.
    */
   userAgent?: string;
+  /**
+   * Reuse one session (cookies + User-Agent) across usernames. The Laravel
+   * session and the Cloudflare clearance are global; only the `Referer` depends
+   * on the username. Defaults to `true`; set `false` to bootstrap a fresh
+   * session whenever the username changes. Expiry is still handled by the
+   * 419 / challenge re-bootstrap in {@link HttpClient.post}.
+   */
+  reuseSession?: boolean;
 }
 
 const DEFAULT_MAX_RETRIES = 2;
@@ -63,6 +71,7 @@ export class HttpClient {
   private readonly timeoutGrowth: number;
   private readonly retryServerErrors: boolean;
   private readonly fetchImpl: typeof fetch;
+  private readonly reuseSession: boolean;
 
   /**
    * Minimal, single-domain cookie jar (name → raw value). Path/Domain/expiry
@@ -85,19 +94,24 @@ export class HttpClient {
     this.timeoutGrowth = options.timeoutGrowth ?? 1;
     this.retryServerErrors = options.retryServerErrors ?? false;
     this.fetchImpl = options.fetch ?? globalThis.fetch;
+    this.reuseSession = options.reuseSession ?? true;
     this.solver = options.solver;
     this.userAgent = options.userAgent;
   }
 
   /**
    * Bootstrap a session for the given username if not already done.
-   * Safe to call repeatedly — it only performs the GET once per username
-   * unless {@link invalidateSession} was called (e.g. after a `419`).
+   * Safe to call repeatedly — it only bootstraps once (once per username when
+   * `reuseSession` is `false`) unless {@link invalidateSession} was called
+   * (e.g. after a `419`).
    *
    * @param userName - The public username whose page seeds the session.
    */
   async ensureSession(userName: string): Promise<void> {
-    if (this.bootstrappedFor === userName && this.cookies.has('laravel_session')) {
+    if (
+      this.cookies.has('laravel_session') &&
+      (this.reuseSession || this.bootstrappedFor === userName)
+    ) {
       return;
     }
 

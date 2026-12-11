@@ -136,6 +136,10 @@ const client = new StoryNavigationClient({
 
 `retryServerErrors` is off by default because some endpoints (`paginate-medias`, `get-post-by-short-code`) are deterministically broken server-side and retrying them only wastes time.
 
+### Session reuse
+
+The Laravel session and the Cloudflare clearance are global, so by default (`reuseSession: true`) the client bootstraps **once** and reuses the same cookies + User-Agent for every username (only the `Referer` changes). With a solver this turns one 15–40s Cloudflare solve *per account* into one solve per session; expiry is still handled by the 419 / challenge re-bootstrap. Pass `reuseSession: false` to bootstrap per username as in 1.2.0. The media CDN replays the same cookies and User-Agent, so downloads need nothing extra.
+
 > ⚠️ A solver greatly increases the odds of clearing the challenge but does **not** guarantee it. Cloudflare may also require traffic from a residential/"legitimate"-looking IP, so a datacenter or VPN egress can still fail. This is a brittle arms race: it works today and may break on a future Cloudflare update.
 
 ## Endpoints

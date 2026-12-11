@@ -230,6 +230,83 @@ describe('HttpClient CSRF re-bootstrap (session expiry recovery)', () => {
   });
 });
 
+describe('HttpClient session reuse across usernames', () => {
+  function bootstrapSpy() {
+    const bootstrap = vi.fn(() => {
+      const headers = new Headers();
+      for (const cookie of SESSION_SET_COOKIES) {
+        headers.append('Set-Cookie', cookie);
+      }
+      return new HttpResponse('<html></html>', { headers });
+    });
+    server.use(http.get(`${BASE_URL}/user/:username`, bootstrap));
+    return bootstrap;
+  }
+
+  it('bootstraps once for several usernames by default and keeps the per-user Referer', async () => {
+    // Arrange
+    const bootstrap = bootstrapSpy();
+    const referers: (string | null)[] = [];
+    server.use(
+      http.post(`${BASE_URL}/get-user-medias`, ({ request }) => {
+        referers.push(request.headers.get('referer'));
+        return HttpResponse.json([]);
+      }),
+    );
+    const client = new HttpClient({ baseUrl: BASE_URL });
+
+    // Act
+    await client.post('get-user-medias', {}, 'nasa');
+    await client.post('get-user-medias', {}, 'esa');
+
+    // Assert
+    expect(bootstrap).toHaveBeenCalledTimes(1);
+    expect(referers).toEqual([`${BASE_URL}/user/nasa`, `${BASE_URL}/user/esa`]);
+  });
+
+  it('bootstraps per username with reuseSession: false', async () => {
+    // Arrange
+    const bootstrap = bootstrapSpy();
+    server.use(http.post(`${BASE_URL}/get-user-medias`, () => HttpResponse.json([])));
+    const client = new HttpClient({ baseUrl: BASE_URL, reuseSession: false });
+
+    // Act
+    await client.post('get-user-medias', {}, 'nasa');
+    await client.post('get-user-medias', {}, 'esa');
+
+    // Assert
+    expect(bootstrap).toHaveBeenCalledTimes(2);
+  });
+
+  it('solves once for several usernames and re-solves once on expiry', async () => {
+    // Arrange
+    const solve = vi.fn(
+      async (): Promise<SolvedSession> => ({
+        cookies: { cf_clearance: 'cf', laravel_session: 's', 'XSRF-TOKEN': 't' },
+        userAgent: 'UA/1.0',
+      }),
+    );
+    let calls = 0;
+    server.use(
+      http.post(`${BASE_URL}/get-user-medias`, () => {
+        calls += 1;
+        // Third call (second user's first attempt after two OK calls) expires.
+        return calls === 3 ? new HttpResponse(null, { status: 419 }) : HttpResponse.json([]);
+      }),
+    );
+    const client = new HttpClient({ baseUrl: BASE_URL, solver: { solve } });
+
+    // Act
+    await client.post('get-user-medias', {}, 'a');
+    await client.post('get-user-medias', {}, 'b');
+    expect(solve).toHaveBeenCalledTimes(1);
+    await client.post('get-user-medias', {}, 'c');
+
+    // Assert — the 419 triggers exactly one extra solve
+    expect(solve).toHaveBeenCalledTimes(2);
+  });
+});
+
 describe('HttpClient challenge solver', () => {
   function fakeSolver(): ChallengeSolver & { solve: ReturnType<typeof vi.fn> } {
     const solved: SolvedSession = {
