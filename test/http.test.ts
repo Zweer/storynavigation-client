@@ -75,6 +75,79 @@ describe('HttpClient error mapping', () => {
     expect(handler).toHaveBeenCalledTimes(1);
   });
 
+  it('retries 500 with retryServerErrors and recovers', async () => {
+    // Arrange
+    mockSession();
+    let calls = 0;
+    server.use(
+      http.post(`${BASE_URL}/get-user-medias`, () => {
+        calls += 1;
+        return calls < 3
+          ? HttpResponse.json({ message: 'Server Error' }, { status: 500 })
+          : HttpResponse.json({ ok: true });
+      }),
+    );
+    const client = new HttpClient({
+      baseUrl: BASE_URL,
+      maxRetries: 2,
+      retryBackoffMs: 1,
+      retryServerErrors: true,
+    });
+
+    // Act & Assert
+    await expect(client.post('get-user-medias', {}, 'nasa')).resolves.toEqual({ ok: true });
+    expect(calls).toBe(3);
+  });
+
+  it('surfaces ServerError once retries are exhausted', async () => {
+    // Arrange
+    mockSession();
+    const handler = vi.fn(() => HttpResponse.json({ message: 'Server Error' }, { status: 500 }));
+    server.use(http.post(`${BASE_URL}/get-user-medias`, handler));
+    const client = new HttpClient({
+      baseUrl: BASE_URL,
+      maxRetries: 1,
+      retryBackoffMs: 1,
+      retryServerErrors: true,
+    });
+
+    // Act & Assert
+    await expect(client.post('get-user-medias', {}, 'nasa')).rejects.toBeInstanceOf(ServerError);
+    expect(handler).toHaveBeenCalledTimes(2);
+  });
+
+  it('grows the timeout on each retry with timeoutGrowth', async () => {
+    // Arrange
+    const durations: number[] = [];
+    const fakeFetch = (async (_url: string, init?: RequestInit) => {
+      if (init?.method === 'GET') {
+        return new Response('', { headers: { 'set-cookie': 'laravel_session=s' } });
+      }
+      const start = Date.now();
+      return new Promise<Response>((_resolve, reject) => {
+        init?.signal?.addEventListener('abort', () => {
+          durations.push(Date.now() - start);
+          reject(new DOMException('aborted', 'AbortError'));
+        });
+      });
+    }) as unknown as typeof fetch;
+    const client = new HttpClient({
+      baseUrl: BASE_URL,
+      fetch: fakeFetch,
+      maxRetries: 1,
+      retryBackoffMs: 1,
+      timeoutMs: 30,
+      timeoutGrowth: 4,
+    });
+
+    // Act
+    await expect(client.post('get-user-medias', {}, 'nasa')).rejects.toBeDefined();
+
+    // Assert: second attempt waits roughly 4x longer than the first
+    expect(durations).toHaveLength(2);
+    expect(durations[1]).toBeGreaterThan(durations[0] * 2);
+  });
+
   it('retries transient errors then surfaces HttpError', async () => {
     // Arrange
     mockSession();

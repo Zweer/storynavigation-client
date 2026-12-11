@@ -21,6 +21,21 @@ export interface StoryNavigationClientOptions {
   baseUrl?: string;
   /** Number of retry attempts for transient failures. Defaults to 2. */
   maxRetries?: number;
+  /** Base backoff delay in ms between retries (exponential). Defaults to 300. */
+  retryBackoffMs?: number;
+  /** Per-request timeout in ms (first attempt). Defaults to 30000. */
+  timeoutMs?: number;
+  /**
+   * Per-retry timeout multiplier: attempt `n` uses `timeoutMs * timeoutGrowth ** n`.
+   * Defaults to 1 (constant). Useful when the site is slow, e.g. `2`.
+   */
+  timeoutGrowth?: number;
+  /**
+   * Also retry `500 Server Error` responses (with backoff). Defaults to `false`;
+   * `get-user-medias` is known to fail intermittently with a 500 that succeeds
+   * on retry, whereas other endpoints are deterministically broken.
+   */
+  retryServerErrors?: boolean;
   /** Injectable fetch, mainly for testing. Defaults to the global `fetch`. */
   fetch?: typeof fetch;
   /**
@@ -72,6 +87,10 @@ export class StoryNavigationClient {
     this.http = new HttpClient({
       baseUrl: this.baseUrl,
       maxRetries: options.maxRetries,
+      retryBackoffMs: options.retryBackoffMs,
+      timeoutMs: options.timeoutMs,
+      timeoutGrowth: options.timeoutGrowth,
+      retryServerErrors: options.retryServerErrors,
       fetch: options.fetch,
       solver,
     });

@@ -119,6 +119,23 @@ const profile = await client.getProfile('heyjoanar'); // bootstraps via the solv
 
 With a solver configured the client bootstraps the session through it, injects the returned cookies, sends the matching User-Agent on every call, and — if a later request hits a fresh challenge — re-solves **once** before retrying (mirroring the existing CSRF re-bootstrap). Any solver failure (service unreachable, non-200, malformed body) surfaces as a typed `ChallengeError`.
 
+### Timeouts and retries
+
+The site is sometimes slow (calls of 20–90s) and `get-user-medias` occasionally answers `500 Server Error` before succeeding on a retry. The client exposes the knobs:
+
+```ts
+const client = new StoryNavigationClient({
+  byparrUrl: 'http://localhost:8191',
+  timeoutMs: 60_000, // per-request timeout, first attempt (default 30000)
+  timeoutGrowth: 2, // attempt n uses timeoutMs * timeoutGrowth ** n (default 1)
+  maxRetries: 3, // retries for transient failures (default 2)
+  retryBackoffMs: 500, // exponential backoff base (default 300)
+  retryServerErrors: true, // also retry 500 (default false)
+});
+```
+
+`retryServerErrors` is off by default because some endpoints (`paginate-medias`, `get-post-by-short-code`) are deterministically broken server-side and retrying them only wastes time.
+
 > ⚠️ A solver greatly increases the odds of clearing the challenge but does **not** guarantee it. Cloudflare may also require traffic from a residential/"legitimate"-looking IP, so a datacenter or VPN egress can still fail. This is a brittle arms race: it works today and may break on a future Cloudflare update.
 
 ## Endpoints
