@@ -12,6 +12,17 @@ export interface HttpClientOptions {
   retryBackoffMs?: number;
   /** Per-request timeout in ms. Defaults to 30000. */
   timeoutMs?: number;
+  /**
+   * Multiplier applied to the timeout on each retry: attempt `n` (0-based) uses
+   * `timeoutMs * timeoutGrowth ** n`. Defaults to 1 (constant timeout).
+   */
+  timeoutGrowth?: number;
+  /**
+   * Retry `500` responses (`ServerError`) like other transient failures.
+   * Defaults to `false`, because some endpoints are deterministically broken
+   * server-side; enable it for flaky endpoints such as `get-user-medias`.
+   */
+  retryServerErrors?: boolean;
   /** Injectable fetch, mainly for testing. Defaults to the global `fetch`. */
   fetch?: typeof fetch;
   /**
@@ -49,6 +60,8 @@ export class HttpClient {
   private readonly maxRetries: number;
   private readonly retryBackoffMs: number;
   private readonly timeoutMs: number;
+  private readonly timeoutGrowth: number;
+  private readonly retryServerErrors: boolean;
   private readonly fetchImpl: typeof fetch;
 
   /**
@@ -69,6 +82,8 @@ export class HttpClient {
     this.maxRetries = options.maxRetries ?? DEFAULT_MAX_RETRIES;
     this.retryBackoffMs = options.retryBackoffMs ?? DEFAULT_BACKOFF_MS;
     this.timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+    this.timeoutGrowth = options.timeoutGrowth ?? 1;
+    this.retryServerErrors = options.retryServerErrors ?? false;
     this.fetchImpl = options.fetch ?? globalThis.fetch;
     this.solver = options.solver;
     this.userAgent = options.userAgent;
@@ -192,7 +207,12 @@ export class HttpClient {
     let lastError: unknown;
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
       try {
-        return await this.postOnce<T>(endpoint, body, userName);
+        return await this.postOnce<T>(
+          endpoint,
+          body,
+          userName,
+          this.timeoutMs * this.timeoutGrowth ** attempt,
+        );
       } catch (error) {
         lastError = error;
 
@@ -217,7 +237,7 @@ export class HttpClient {
           continue;
         }
 
-        // Deterministic errors (500, or a second 419) are not retried.
+        // Deterministic errors (500 unless `retryServerErrors`, or a second 419) are not retried.
         if (!this.isRetryable(error) || attempt === this.maxRetries) {
           throw error;
         }
@@ -229,7 +249,12 @@ export class HttpClient {
     throw lastError instanceof Error ? lastError : new Error('Request failed');
   }
 
-  private async postOnce<T>(endpoint: string, body: unknown, userName: string): Promise<T> {
+  private async postOnce<T>(
+    endpoint: string,
+    body: unknown,
+    userName: string,
+    timeoutMs: number,
+  ): Promise<T> {
     const url = `${this.baseUrl}/${endpoint}`;
     // The timeout must cover reading the body too, so parse inside withTimeout.
     return this.withTimeout(async (signal) => {
@@ -260,7 +285,7 @@ export class HttpClient {
       }
 
       return this.parseJson<T>(response, `/${endpoint}`);
-    });
+    }, timeoutMs);
   }
 
   /**
@@ -346,10 +371,11 @@ export class HttpClient {
   }
 
   private isRetryable(error: unknown): boolean {
-    // Deterministic errors are never retried: 500 (broken endpoints), 419
+    // Deterministic errors are never retried: 500 (broken endpoints, unless
+    // `retryServerErrors` is set), 419
     // (CSRF — handled separately by the re-bootstrap path), and non-JSON bodies.
     if (
-      error instanceof ServerError ||
+      (error instanceof ServerError && !this.retryServerErrors) ||
       error instanceof CsrfError ||
       error instanceof ParseError ||
       error instanceof ChallengeError
@@ -360,9 +386,12 @@ export class HttpClient {
     return true;
   }
 
-  private async withTimeout<T>(fn: (signal: AbortSignal) => Promise<T>): Promise<T> {
+  private async withTimeout<T>(
+    fn: (signal: AbortSignal) => Promise<T>,
+    timeoutMs: number = this.timeoutMs,
+  ): Promise<T> {
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), this.timeoutMs);
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
     try {
       return await fn(controller.signal);
     } finally {
