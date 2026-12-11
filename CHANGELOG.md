@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.3.0](https://github.com/Zweer/storynavigation-client/compare/v1.2.0...v1.3.0) (2026-12-11)
+
+
+### Features
+
+* **client:** :sparkles: reuse one session across usernames ([#20](https://github.com/Zweer/storynavigation-client/issues/20)) ([81d9fd4](https://github.com/Zweer/storynavigation-client/commit/81d9fd481eadef1e2c965a6e09716212e6a56844))
+
 ## [1.2.0](https://github.com/Zweer/storynavigation-client/compare/v1.1.1...v1.2.0) (2026-12-11)
 
 
