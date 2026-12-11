@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.2.0](https://github.com/Zweer/storynavigation-client/compare/v1.1.1...v1.2.0) (2026-12-11)
+
+
+### Features
+
+* **client:** :sparkles: configurable timeout/retry policy and opt-in 500 retries ([#17](https://github.com/Zweer/storynavigation-client/issues/17)) ([59a3035](https://github.com/Zweer/storynavigation-client/commit/59a30352175225cf6c1c2a9dd607d6e203c06765))
+
 ## [1.1.1](https://github.com/Zweer/storynavigation-client/compare/v1.1.0...v1.1.1) (2026-10-19)
 
 
